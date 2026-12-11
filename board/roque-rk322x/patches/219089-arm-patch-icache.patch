@@ -1,0 +1,49 @@
+From: Mikhail Iakhiaev <mikhailai@gmail.com>
+Subject: [PATCH] arm/patch: call flush_icache ASAP after writing new instruction
+
+Bugzilla: https://bugzilla.kernel.org/show_bug.cgi?id=219089
+LKML: https://lore.kernel.org/linux-arm-kernel/20240729165036.7368-1-mikhailai@gmail.com/
+Armbian: https://github.com/armbian/build/pull/6945
+
+The patch moves flush_icache before the patch_unmap call. The change avoids
+the possibility of the CPU seeing partially-patched instructions if a
+function from patch_unmap call tree has just been patched. That HAS been
+observed in practice, leading to kernel panic or freezing in early boot.
+
+Specifically, the patch_unmap invokes _raw_spin_unlock_irqrestore (could be
+non-inlined) and that function is being patched during ftrace_init, so the
+original code would run the patched code BEFORE flushing the icache.
+
+The problem is present for GCC 10, 11, 12 on 32-bit ARM and was fixed in
+Armbian kernels (including the 6.18.54 used previously by ROQUE). Without
+it, our vanilla 7.3.8 (built with GCC 12.3) hangs randomly in the first
+~0.02s of boot, at varying points (ftrace/RCU/timer init).
+
+Apply to: linux-7.3.8/arch/arm/kernel/patch.c  (patch -p1 -N < this file)
+
+diff --git a/arch/arm/kernel/patch.c b/arch/arm/kernel/patch.c
+--- a/arch/arm/kernel/patch.c
++++ b/arch/arm/kernel/patch.c
+@@ -99,13 +99,19 @@ void __kprobes __patch_text_real(void *addr, unsigned int insn, bool remap)
+ 		size = sizeof(u32);
+ 	}
+ 
+-	if (waddr != addr) {
++	if (waddr != addr)
+ 		flush_kernel_vmap_range(waddr, twopage ? size / 2 : size);
+-		patch_unmap(FIX_TEXT_POKE0, &flags);
+-	}
+ 
+ 	flush_icache_range((uintptr_t)(addr),
+ 			   (uintptr_t)(addr) + size);
++
++	/* Can only call 'patch_unmap' after flushing dcache and icache,
++	 * because it calls 'raw_spin_unlock_irqrestore', but that may
++	 * happen to be the very function we're currently patching
++	 * (as it happens during the ftrace init).
++	 */
++	if (waddr != addr)
++		patch_unmap(FIX_TEXT_POKE0, &flags);
+ }
+ 
+ static int __kprobes patch_text_stop_machine(void *data)

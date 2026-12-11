@@ -1,0 +1,19 @@
+# Segredos locais (nunca versionar)
+.env
+
+# Downloads e builds gerados
+vendor/
+work/
+buildroot/
+buildroot-arm/
+output/
+*.img
+*.img.xz
+
+# Staging gerado pelos scripts de build (modulos e consolefont compilados)
+/board/roque-rk322x/overlay-modules/
+/board/roque-rk322x/overlay/usr/bin/consolefont
+
+# Artefatos de analise local
+graphify-out/
+__pycache__/

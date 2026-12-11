@@ -1,0 +1,4 @@
+# ROQUE: sem senha em nenhum nivel (root e users) — auth somente por chave publica.
+# porta NAO-padrao 3229 (regra anti-defaults; 22 expoe a brute-force na LAN).
+# Consumido pelo S50dropbear do buildroot (DROPBEAR_ARGS).
+DROPBEAR_ARGS="-s -g -p 3229"

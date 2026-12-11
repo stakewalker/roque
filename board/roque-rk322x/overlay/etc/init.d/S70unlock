@@ -1,0 +1,55 @@
+#!/bin/sh
+# S70unlock: carrega modulos de unlock de hardware DEPOIS de rede+SSH de pe.
+# Protocolo (AGENTS.md 7c): (1) NUNCA cedo demais — fica DEPOIS de S40net e
+# S60diag; (2) todo modprobe com timeout (busybox) — probe travado nao prende
+# o boot; (3) trabalho em BACKGROUND (script sai na hora, rcS segue); (4)
+# log incremental + sync apos cada modulo (sobrevive a crash/reboot);
+# (5) log preferencial na p2 do SD (/mnt/log — fstab fixa /dev/mmcblk0p2),
+# caindo p/ /tmp se a p2 nao montar. Ler plugando o SD no PC ou via SSH
+# (cat /tmp/unlock.txt).
+if [ -d /mnt/log ] && grep -q " /mnt/log " /proc/mounts 2>/dev/null; then
+    LOG=/mnt/log/unlock.txt
+else
+    LOG=/tmp/unlock.txt
+fi
+
+(
+# ---- modulos opcionais: /mnt/log/modules.off (1 ou espacos) pula o load ----
+OFF=""
+[ -r /mnt/log/modules.off ] && OFF=$(tr ',;\n' '   ' < /mnt/log/modules.off)
+# ---- ordem: menos arriscados primeiro, lima (GPU) por ultimo ----
+for m in rockchip_thermal cpufreq-dt hantro-vpu rockchip-vdec rockchip-rga lima; do
+    case " $OFF " in
+        *" $m "*)
+            echo "==== $(date) skip $m (modules.off)" >> "$LOG"
+            sync 2>/dev/null
+            continue
+            ;;
+    esac
+    echo "==== $(date) load $m" >> "$LOG"
+    timeout 30 modprobe "$m" >>"$LOG" 2>&1
+    rc=$?
+    echo "---- rc=$rc" >> "$LOG"
+    sync 2>/dev/null
+done
+# ---- audio: HDMI/SPDIF/analogico (token "audio" no modules.off pula tudo) ----
+case " $OFF " in
+    *" audio "*)
+        echo "==== $(date) skip audio (modules.off)" >> "$LOG"
+        sync 2>/dev/null
+        ;;
+    *)
+        for m in snd-soc-rockchip-i2s snd-soc-rk3328 dw-hdmi-i2s-audio snd-soc-hdmi-codec snd-soc-rockchip-spdif snd-soc-spdif-tx snd-soc-audio-graph-card2; do
+            echo "==== $(date) load $m" >> "$LOG"
+            timeout 30 modprobe "$m" >>"$LOG" 2>&1
+            echo "---- rc=$?" >> "$LOG"
+            sync 2>/dev/null
+        done
+        ;;
+esac
+echo "==== $(date) fim do loop" >> "$LOG"
+dmesg 2>&1 | grep -iE "lima|hantro|vdec|rga|thermal|cpufreq" >> "$LOG" 2>&1
+echo "==== dmesg-inject-coligado-fim" >> "$LOG"
+sync 2>/dev/null
+) &
+exit 0

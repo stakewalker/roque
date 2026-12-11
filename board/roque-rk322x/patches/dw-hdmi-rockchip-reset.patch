@@ -1,0 +1,52 @@
+Subject: drm/rockchip: dw-hdmi: enable PM domain and deassert HDMI reset
+
+O no de HDMI do RK3229 depende do dominio PD_VIO; sem
+pm_runtime a alimentacao/clock (pclk_hdmi_ctrl via hclk_vio_pre)
+fica morta e o MMIO trava. Deassert de SRST_HDMI_P via reset
+opcional "hdmi" do DT. Unbind faz o put/disable simetrico.
+
+diff --git a/drivers/gpu/drm/rockchip/dw_hdmi-rockchip.c b/drivers/gpu/drm/rockchip/dw_hdmi-rockchip.c
+--- a/drivers/gpu/drm/rockchip/dw_hdmi-rockchip.c
++++ b/drivers/gpu/drm/rockchip/dw_hdmi-rockchip.c
+@@ -12,6 +12,8 @@
+ #include <linux/phy/phy.h>
+ #include <linux/regmap.h>
+ #include <linux/regulator/consumer.h>
++#include <linux/reset.h>
++#include <linux/pm_runtime.h>
+ 
+ #include <drm/bridge/dw_hdmi.h>
+ #include <drm/drm_edid.h>
+@@ -82,6 +84,7 @@
+ 	struct drm_bridge *bridge;
+ 	struct dw_hdmi *hdmi;
+ 	struct phy *phy;
++	struct reset_control *reset;
+ };
+ 
+ static struct rockchip_hdmi *to_rockchip_hdmi(struct drm_encoder *encoder)
+@@ -654,6 +657,15 @@
+ 
+ 	platform_set_drvdata(pdev, hdmi);
+ 
++	pm_runtime_enable(dev);
++	ret = pm_runtime_get_sync(dev);
++	if (ret < 0)
++		return dev_err_probe(dev, ret, "failed to enable power domain\n");
++
++	hdmi->reset = devm_reset_control_get_optional(dev, "hdmi");
++	if (!IS_ERR(hdmi->reset))
++		reset_control_deassert(hdmi->reset);
++
+ 	hdmi->hdmi = dw_hdmi_bind(pdev, encoder, plat_data);
+ 	if (IS_ERR(hdmi->hdmi))
+ 		return dev_err_probe(dev, PTR_ERR(hdmi->hdmi),
+@@ -676,6 +688,8 @@
+ 
+ 	drm_bridge_put(hdmi->bridge);
+ 	dw_hdmi_unbind(hdmi->hdmi);
++	pm_runtime_put_sync(dev);
++	pm_runtime_disable(dev);
+ }
+ 
+ static const struct component_ops dw_hdmi_rockchip_ops = {

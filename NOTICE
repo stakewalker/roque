@@ -1,0 +1,34 @@
+Roque Linux — NOTICE / creditos
+
+O codigo deste repositorio (scripts, configuracoes, overlay, DTS e
+patches proprios) e licenciado sob GPL-2.0-or-later (ver LICENSE).
+
+Este projeto nao existiria sem o trabalho de terceiros. Creditos:
+
+- Linux kernel (GPL-2.0, kernel.org e contribuidores): base de tudo.
+  O patch de icache (patches/219089-arm-patch-icache.patch) parte da
+  correcao discutida no bugzilla 219089 / LKML e no PR #6945 do
+  Armbian build.
+- U-Boot (GPL-2.0, DENX e contribuidores): bootloader evb-rk3229.
+  Patch de keymap IR original por Paolo Sabatino (via Armbian);
+  o mapa efetivamente usado e o mainline rc-x96max.
+- OP-TEE OS (BSD-2-Clause, OP-TEE contributors): trusted firmware
+  compilado localmente a partir do codigo-fonte pinado.
+- Buildroot (GPL-2.0, Buildroot maintainers): toolchain e rootfs.
+- DTB rk322x-box: mantido a partir da descompilacao do DTB vendor
+  que acompanhava as imagens de referencia da placa generica RK322x.
+- Driver Wi-Fi SSV6x5x (extra opcional, nao incluido por padrao):
+  copyright iComm-semi Ltd. (GPL-3.0-or-later), port mantido em
+  github.com/cdhigh/armbian_sv6256p. O firmware desse chip e um
+  binario proprietario da SSV obtido pelo usuario direto da fonte
+  (extras/wifi-ssv6x5x/) — nao redistribuimos esse binario.
+- Fontes de console Terminus (ter-u16n/24n/32n.psf): vindas da
+  distribuicao Fedora (terminus-fonts-console); redistribuicao
+  conforme os termos da distribuicao de origem.
+- Base de hardware medida em TV-box MXQ com RK3229 (ver
+  docs/hardware/rk3229-mxq.md para as fontes de cada afirmacao).
+
+Nenhum blob proprietario de fabricante e redistribuido por este
+repositorio: DDR e inicializado pelo TPL nativo do U-Boot
+(sdram_rk322x.c) e todo o resto e compilado a partir de fontes
+pinadas pelos scripts em scripts/.

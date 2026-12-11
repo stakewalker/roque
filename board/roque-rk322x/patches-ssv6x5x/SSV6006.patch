@@ -1,0 +1,15 @@
+diff --git a/smac/init.c b/smac/init.c
+--- a/smac/init.c
++++ b/smac/init.c
+@@ -2122,6 +2122,11 @@
+         .name = SSV6006D,
+         .driver_data = 0,
+     },
++    /* _read_chip_id() truncates SSV6006C0 to "SSV6006". */
++    {
++        .name = "SSV6006",
++        .driver_data = 0,
++    },
+ #endif
+     {},
+ };

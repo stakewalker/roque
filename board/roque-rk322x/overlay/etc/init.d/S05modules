@@ -1,0 +1,28 @@
+#!/bin/sh
+# S05modules: carrega o driver wifi da box (SSV6x5x chip 3030:3030, ROM id
+# SSV6006C0) SOMENTE se presente na imagem (build com extras/wifi-ssv6x5x).
+# Sem o extra, o modprobe falha em silencio e a rede segue ethernet DHCP.
+# AGORA SOMENTE WIFI: os modulos de unlock (lima/vdec/rga/thermal/cpufreq)
+# NAO SAO CARREGADOS AQUI — eles podem congelar o kernel no probe e a isso
+# matariam a rede (S40net roda DEPOIS de S05/regulacao). Carregamento dos
+# unlock fica em S70unlock (depois de wifi+SSH de pe, timeout+log+sync).
+# Rebuild do modulo wifi: ver extras/wifi-ssv6x5x/README.md.
+echo "" > /tmp/wifimac 2>/dev/null
+if modprobe ssv6x5x 2>/dev/null; then
+    echo "S05modules: ssv6x5x OK"
+fi
+# IR (gpio-ir-recv): receptor gpio1_11; token "ir" no modules.off pula.
+OFF=""
+[ -r /mnt/log/modules.off ] && OFF=$(tr ',;\n' '   ' < /mnt/log/modules.off)
+case " $OFF " in
+    *" ir "*)
+        echo "S05modules: gpio-ir-recv skip (modules.off)"
+        ;;
+    *)
+        if modprobe gpio-ir-recv 2>/dev/null; then
+            [ -e /sys/class/rc/rc0/protocols ] && echo nec > /sys/class/rc/rc0/protocols 2>/dev/null
+            echo "S05modules: gpio-ir-recv OK"
+        fi
+        ;;
+esac
+exit 0

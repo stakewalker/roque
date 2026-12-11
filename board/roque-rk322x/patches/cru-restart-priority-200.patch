@@ -1,0 +1,23 @@
+Subject: rockchip clk: restart handler priority 200 (preempt PSCI)
+
+No RK3229 desta box o SYSTEM_RESET via SMC (PSCI, prio 129) nao
+completa o warm reboot (bootrom carrega o idbloader errado e o
+training DDR morre). O reset global do CRU (GLB_SRST_FST) volta
+limpo pelo SD. Subir a prioridade do handler CRU para 200 faz o
+reset global rodar primeiro em todo reboot.
+
+--- a/drivers/clk/rockchip/clk.c
++++ b/drivers/clk/rockchip/clk.c
+@@ -792,7 +792,11 @@
+ 
+ static struct notifier_block rockchip_restart_handler = {
+ 	.notifier_call = rockchip_restart_notify,
+-	.priority = 128,
++	/* ROQUE: 200 > PSCI (129) — reset global CRU preempta o
++	 * SYSTEM_RESET via SMC, que nao volta neste firmware
++	 * (ver patches/cru-restart-priority-200.patch).
++	 */
++	.priority = 200,
+ };
+ 
+ void

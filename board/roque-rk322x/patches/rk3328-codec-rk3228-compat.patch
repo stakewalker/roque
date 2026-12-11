@@ -1,0 +1,19 @@
+Subject: ASoC: rk3328-codec: accept rockchip,rk3228-codec compatible
+
+O codec analogico das placas RK322x usa o compatible vendor
+"rockchip,rk3228-codec" no DTS, mas o driver mainline so casa
+"rockchip,rk3328-codec" — o codec nunca probava e o cartao
+analogico nao aparecia. Mesmo hardware de registradores: aceitar
+os dois compatibles (mesmo padrao de rk3288/rk3228 nos drivers
+vizinhos de I2S/SPDIF).
+
+--- a/sound/soc/codecs/rk3328_codec.c
++++ b/sound/soc/codecs/rk3328_codec.c
+@@ -487,6 +487,7 @@ static const struct snd_soc_dai_driver rk3328_dai = {
+ 
+ static const struct of_device_id rk3328_codec_of_match[] __maybe_unused = {
+ 		{ .compatible = "rockchip,rk3328-codec", },
++		{ .compatible = "rockchip,rk3228-codec", },
+ 		{},
+ };
+ MODULE_DEVICE_TABLE(of, rk3328_codec_of_match);

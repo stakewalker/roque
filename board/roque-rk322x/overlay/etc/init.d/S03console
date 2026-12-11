@@ -1,0 +1,52 @@
+#!/bin/sh
+# S03console: fonte grande no fbcon (tty1/HDMI) — tool proprio consolefont
+# (KDFONTOP; kernel Armbian: CONFIG_FRAMEBUFFER_CONSOLE=y, KDFONTOP aceita
+# 32x32 mesmo com CONFIG_FONTS=n). u32n (16x32) = DEFAULT (pedido do
+# usuario); override persistente: echo ter-u24n.psf > /mnt/log/consolefont
+# CADA passo loga em /mnt/log/consolefont.err (fallback /tmp) — incluindo o
+# erro exato do ioctl — para diagnostico no PC sem SSH.
+FONT_DIR=/usr/share/consolefonts
+ERR=/tmp/consolefont.err
+if grep -q " /mnt/log " /proc/mounts 2>/dev/null; then ERR=/mnt/log/consolefont.err; fi
+: > "$ERR" 2>/dev/null
+log() { echo "$(cut -d. -f1 /proc/uptime 2>/dev/null)s S03console: $*" >> "$ERR" 2>/dev/null; }
+
+if [ ! -x /usr/bin/consolefont ]; then
+    log "FAIL consolefont binary ausente"
+    exit 0
+fi
+
+# ordem de tentativas: default u32n; se override pedido na p2, ele primeiro;
+# por fim as demais fontes (fallback eterno).
+TRY=""
+if [ -r /mnt/log/consolefont ]; then
+    C=$(cat /mnt/log/consolefont 2>/dev/null)
+    case "$C" in
+        ""|*/) ;;
+        *) [ -r "$FONT_DIR/$C" ] && TRY="$FONT_DIR/$C";;
+    esac
+    [ -n "$C" ] && [ ! -r "$FONT_DIR/$C" ] && log "override '$C' informativo: arquivo ausente, usando default"
+fi
+[ -r "$FONT_DIR/ter-u32n.psf" ] && TRY="$TRY $FONT_DIR/ter-u32n.psf"
+for f in "$FONT_DIR"/*.psf; do
+    case " $TRY " in *" $f "*) continue ;; esac
+    TRY="$TRY $f"
+done
+
+APPLIED=""
+for T in $TRY; do
+    [ -r "$T" ] || continue
+    out=$(/usr/bin/consolefont "$T" /dev/tty1 2>&1)
+    if [ $? -eq 0 ]; then
+        APPLIED="$T"
+        log "fonte OK: $T ($out)"
+        break
+    fi
+    log "FAIL $T: $out"
+done
+if [ -n "$APPLIED" ]; then
+    log "ok: aplicada $APPLIED em /dev/tty1"
+else
+    log "FATAL: nenhuma fonte aplicada (ver FAILs acima)"
+fi
+exit 0

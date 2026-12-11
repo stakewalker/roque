@@ -1,0 +1,61 @@
+diff --git a/drivers/cpuidle/cpuidle-rk322x-wfi.c b/drivers/cpuidle/cpuidle-rk322x-wfi.c
+new file mode 100644
+--- /dev/null
++++ b/drivers/cpuidle/cpuidle-rk322x-wfi.c
+@@ -0,0 +1,46 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Rockchip RK322x WFI cpuidle driver.
++ *
++ * The RK322x OP-TEE 1.1 firmware PSCI CPU_SUSPEND path never returns
++ * cleanly (hangs with corrupted context on resume, tested with
++ * retention and powerdown parameters), so expose a single WFI state
++ * for cpuidle stats without any SMC call. WFI still clock-gates the
++ * core; the only loss vs PSCI suspend is power-domain gating.
++ */
++#include <linux/cpuidle.h>
++#include <linux/cpu.h>
++#include <linux/init.h>
++#include <linux/kernel.h>
++#include <linux/limits.h>
++#include <linux/module.h>
++
++static int rk322x_wfi_enter(struct cpuidle_device *dev,
++			    struct cpuidle_driver *drv, int idx)
++{
++	arch_cpu_idle();
++	return idx;
++}
++
++static struct cpuidle_driver rk322x_wfi_driver = {
++	.name = "rk322x_wfi",
++	.owner = THIS_MODULE,
++	.states[0] = {
++		.enter		= rk322x_wfi_enter,
++		.exit_latency	= 1,
++		.target_residency = 1,
++		.power_usage	= UINT_MAX,
++		.name		= "WFI",
++		.desc		= "CPU WFI (clock gating)",
++	},
++	.state_count = 1,
++};
++
++static int __init rk322x_wfi_init(void)
++{
++	return cpuidle_register(&rk322x_wfi_driver, NULL);
++}
++subsys_initcall(rk322x_wfi_init);
++
++MODULE_LICENSE("GPL");
++MODULE_DESCRIPTION("RK322x WFI cpuidle driver (no PSCI suspend)");
+--- a/drivers/cpuidle/Makefile
++++ b/drivers/cpuidle/Makefile
+@@ -25,6 +25,7 @@
+ obj-$(CONFIG_ARM_AT91_CPUIDLE)          += cpuidle-at91.o
+ obj-$(CONFIG_ARM_EXYNOS_CPUIDLE)        += cpuidle-exynos.o
+ obj-$(CONFIG_ARM_CPUIDLE)		+= cpuidle-arm.o
++obj-$(CONFIG_CPU_IDLE)          += cpuidle-rk322x-wfi.o
+ obj-$(CONFIG_ARM_PSCI_CPUIDLE)		+= cpuidle-psci.o
+ obj-$(CONFIG_ARM_PSCI_CPUIDLE_DOMAIN)	+= cpuidle-psci-domain.o
+ obj-$(CONFIG_ARM_TEGRA_CPUIDLE)		+= cpuidle-tegra.o

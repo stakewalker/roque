@@ -1,0 +1,32 @@
+#!/bin/sh
+# S02mountlog: /mnt/log (p2) pode nao existir ainda no mount -a inicial
+# (SD enumera tarde: "Can't lookup blockdev"). Fase 1 (15 s): somente
+# o SD (mmcblk0p2) — o eMMC interno (mmcblk2p2) nao pode vencer a
+# corrida. Fase 2 (10 s): qualquer um dos dois.
+i=0
+while [ $i -lt 15 ]; do
+    if grep -q " /mnt/log " /proc/mounts 2>/dev/null; then
+        exit 0
+    fi
+    if mount -t ext4 /dev/mmcblk0p2 /mnt/log 2>/dev/null; then
+        exit 0
+    fi
+    i=$((i + 1))
+    sleep 1
+done
+i=0
+while [ $i -lt 10 ]; do
+    if grep -q " /mnt/log " /proc/mounts 2>/dev/null; then
+        exit 0
+    fi
+    if mount -t ext4 /dev/mmcblk0p2 /mnt/log 2>/dev/null; then
+        exit 0
+    fi
+    if mount -t ext4 /dev/mmcblk2p2 /mnt/log 2>/dev/null; then
+        exit 0
+    fi
+    i=$((i + 1))
+    sleep 1
+done
+echo "S02mountlog: p2 nao montou apos retries (logs em RAM)" > /dev/console 2>/dev/null
+exit 0

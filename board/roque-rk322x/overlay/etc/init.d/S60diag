@@ -1,0 +1,109 @@
+#!/bin/sh
+# S60diag: VEREDICTO em 1 bloco no topo do log (ler em 2s) + evidências completas.
+# Log na particao LOG do SD (p2, label ROQUELOG montada em /mnt/log pela
+# fstab) = /mnt/log/log-dev.txt; cae p/ RAM (/log-dev.txt) se a p2 nao
+# aparece. Sobrescrito a cada boot; leia plugando o cartao no PC.
+if grep -q " /mnt/log " /proc/mounts 2>/dev/null; then
+    LOG=/mnt/log/log-dev.txt
+else
+    LOG=/log-dev.txt
+fi
+mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null
+
+# ---- coleta p/ o veredicto ----
+DM=$(dmesg 2>&1 | grep -viE 'password|psk|wifi password')
+CF=$(printf '%s\n' "$DM" | grep -c 'smac init failed\|calibation fail\|Please check interface')
+PB=$(printf '%s\n' "$DM" | grep -c 'allocate pbuf error')
+FW=$(printf '%s\n' "$DM" | grep -c 'attempt to load firmware')
+RF=$(printf '%s\n' "$DM" | grep -c 'RF table ver')
+WLAN=""
+for d in /sys/class/net/*; do
+    n="${d##*/}"
+    case "$n" in lo|eth0) continue ;; esac
+    WLAN="$WLAN $n"
+done
+ETH_IP=$(ifconfig eth0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')
+WLAN_UP=""
+if [ -n "${WLAN# }" ]; then
+    w1="${WLAN# }"; w1="${w1%% *}"   # tira espaco inicial (WLAN=" wlan0") e pega 1o iface
+    UPMSG=$(ifconfig "$w1" up 2>&1)
+    if [ "$?" -eq 0 ]; then
+        WLAN_UP="up=OK"
+        if iw "$w1" link 2>/dev/null | grep -q 'Connected'; then
+            WLAN_UP="$WLAN_UP assoc=OK"
+        else
+            WLAN_UP="$WLAN_UP assoc=NO"
+        fi
+        if ifconfig "$w1" 2>/dev/null | grep -q 'inet addr'; then
+            WLAN_UP="$WLAN_UP ip=$(ifconfig "$w1" | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')"
+        else
+            WLAN_UP="$WLAN_UP ip=NO"
+        fi
+    else
+        WLAN_UP="up=FAIL($UPMSG)"
+    fi
+fi
+
+{
+echo "#### ROQUE log-dev $(date 2>/dev/null) uptime=$(printf '%s' "$(cut -d. -f1 /proc/uptime)")s"
+echo "#### uname: $(uname -a)"
+
+echo; echo "================ VEREDICTO (leia isto primeiro) ================"
+echo "eth0: IP=${ETH_IP:-SEM-IP}  (DHCP automatico; metrica 100)"
+echo "wifi: ifaces=[$WLAN]  $WLAN_UP"
+echo "ssv6x5x: rf_table=$([ "$RF" -gt 0 ] && echo CARREGOU || echo NAO)  mac_fail=$CF pbuf_fail=$PB"
+if [ "$RF" -gt 0 ] && [ -n "$WLAN" ]; then
+    echo "rota: driver ssv6x5x OK — wlan embutido funcional"
+elif [ "$CF" -gt 0 ]; then
+    echo "causa_material: falha probe/drive — ver dmesg abaixo"
+elif [ "$PB" -gt 0 ]; then
+    echo "causa_material: pbuf insuficiente — ver dmesg abaixo"
+elif [ -n "$WLAN" ]; then
+    echo "rota: iface wifi existe, checar $WLAN_UP"
+else
+    echo "causa_material: sem iface wifi (chip/SDIO/mmc ?)"
+fi
+echo "================================================================"
+
+echo; echo "== ls /sys/class/net"; ls /sys/class/net 2>&1
+echo; echo "== sdio devices"
+for d in /sys/bus/sdio/devices/*; do
+    [ -e "$d" ] || break
+    echo "$d"
+    cat "$d/modalias" 2>/dev/null
+    cat "$d/vendor" 2>/dev/null
+    cat "$d/device" 2>/dev/null
+done
+echo; echo "== /sys/module/*/parameters (aceitos pelo driver)"
+for p in /sys/module/ssv6x5x/parameters/* /sys/module/TU_SSV6XXX_SDIO/parameters/*; do
+    [ -e "$p" ] || break
+    echo "$p = $(cat "$p" 2>/dev/null)"
+done
+echo; echo "== lsmod"; lsmod 2>&1
+echo; echo "== iw dev"; iw dev 2>&1
+echo; echo "== ifconfig -a"; ifconfig -a 2>&1
+echo; echo "== ip addr"; ip addr 2>&1
+echo; echo "== ip route"; ip route 2>&1
+echo; echo "== /tmp/net-status.txt (log do S40net)"; cat /tmp/net-status.txt 2>&1
+echo; echo "== /tmp/netfix.txt (fallback do S40net p2 ausente)"; cat /tmp/netfix.txt 2>/dev/null || true
+echo; echo "== /mnt/log/consolefont.err"; cat /mnt/log/consolefont.err 2>&1
+echo; echo "== idbloader/mmc host (debugfs; mmc1=SD, mmc2=flash)" 
+for h in /sys/kernel/debug/mmc*; do
+    [ -e "$h" ] || break
+    echo "-- $(basename "$h")"
+    cat "$h/ios" 2>&1
+    for f in "$h"/*err*; do
+        [ -e "$f" ] && { echo "-- $f"; cat "$f" 2>&1; }
+    done
+done
+echo; echo "== dmesg completo"
+printf '%s\n' "$DM"
+echo; echo "== firmware presente na SD (/lib/firmware)"
+ls -la /lib/firmware/brcm 2>&1
+ls -l /lib/firmware 2>&1 | grep -iE "ssv|regulatory|brcm"
+echo; echo "== network.conf"; cat /etc/network.conf 2>&1
+echo; echo "== mounts"; cat /proc/mounts 2>&1
+echo; echo "== df"; df -h 2>&1
+echo; echo "#### fim do log-dev"
+} > "$LOG" 2>&1 || echo "S60diag: FAIL escrevendo $LOG" >&2
+echo "S60diag: log gravado em $LOG"

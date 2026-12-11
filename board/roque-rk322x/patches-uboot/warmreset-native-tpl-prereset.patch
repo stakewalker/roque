@@ -1,0 +1,43 @@
+Subject: ram: rockchip rk322x: warm-reset DDR pre-reset (native TPL)
+
+TPL nativo (sem blob rkbin): pulsa MSCH+DDRPHY+DDRCTRL por 10ms
+antes do clock/training no sdram_init, para o warm reboot nao
+morrer no training com a DRAM em estado treinado/self-refresh.
+Build: make sem ROCKCHIP_TPL (binman usa o tpl nativo).
+
+--- a/drivers/ram/rockchip/sdram_rk322x.c
++++ b/drivers/ram/rockchip/sdram_rk322x.c
+@@ -683,11 +683,33 @@
+ 	return ret;
+ }
+ 
++/*
++ * Warm-reset pre-reset (ROQUE): em warm reboot a DRAM permanece no
++ * estado treinado/self-refresh do boot anterior e o training morre.
++ * Pulsamos MSCH (id 79: con[4] bit15) + DDRPHY/DDRCTRL (ids 88-91:
++ * con[5] bits 8-11) por 10ms antes do clock/training, aproximando o
++ * POR frio. O phy_pctrl_reset() abaixo so pulsa PHY/CTRL por 10us
++ * e nao toca o MSCH. Marcador WARMHOOK prova a execucao no serial.
++ */
++static void ddr_warm_prereset(struct rk322x_cru *cru)
++{
++	printf("WARMHOOK sdram_init prereset\n");
++	rk_setreg(&cru->cru_softrst_con[4], 1 << 15);
++	rk_setreg(&cru->cru_softrst_con[5],
++		  (1 << 8) | (1 << 9) | (1 << 10) | (1 << 11));
++	udelay(10000);
++	rk_clrreg(&cru->cru_softrst_con[4], 1 << 15);
++	rk_clrreg(&cru->cru_softrst_con[5],
++		  (1 << 8) | (1 << 9) | (1 << 10) | (1 << 11));
++	udelay(10000);
++}
++
+ static int sdram_init(struct dram_info *dram,
+ 		      struct rk322x_sdram_params *sdram_params)
+ {
+ 	int ret;
+ 
++	ddr_warm_prereset(dram->cru);
+ 	ret = clk_set_rate(&dram->ddr_clk,
+ 			   sdram_params->base.ddr_freq * MHz * 2);
+ 	if (ret < 0) {

@@ -1,0 +1,171 @@
+#!/bin/sh
+# S40net: rede Roque Linux — ethernet DHCP automatico (padrao); wlan0
+# (se ROQUE_WIFI_SSID definido) primaria com DHCP ou IP estatico.
+# Config: /etc/network.conf (gerado no post-build). Sem segredos (PSK em
+# wpa_supplicant.conf 600).
+#
+# Regra de OURO: eth0+wlan0 na MESMA /24 => kernel escolhe a
+# PRIMEIRA rota (eth0) e as respostas NUNCA chegam pelo wifi. Fix: metricas
+# explícitas — wlan0=0 primaria, eth0=100 fallback; kernel marca rotas
+# linkdown quando sem link e a outra assume sozinha.
+#
+# GUARDIAO (loop 15s em bg) reaplica IP+rotas da wlan0 quando o driver
+# as apaga apos o boot (evidencia historica no hardware). TODOS os
+# passos logam em /tmp/net-status.txt (RAM) e, se p2 montada,
+# /mnt/log/netfix.txt (persistente, le no PC sem SSH).
+NF=/tmp/net-status.txt
+: > "$NF" 2>/dev/null
+if grep -q " /mnt/log " /proc/mounts 2>/dev/null; then
+    NF2=/mnt/log/netfix.txt
+else
+    NF2=/tmp/netfix.txt   # p2 ausente: RAM fallback (S60diag reporta p2)
+fi
+log() {
+    echo "$(cut -d. -f1 /proc/uptime 2>/dev/null)s $*" >> "$NF" 2>/dev/null
+    echo "$(cut -d. -f1 /proc/uptime 2>/dev/null)s $*" >> "$NF2" 2>/dev/null
+}
+[ -r /etc/network.conf ] || { log "FAIL /etc/network.conf ausente"; exit 0; }
+. /etc/network.conf
+ROQUE_WIFI_MASK="${ROQUE_WIFI_MASK:-255.255.255.0}"
+# Rede /24 derivada do IP efetivo (estatico ou DHCP) — nada de base fixa.
+# So /24 explicita; outras mascaras usam a connected route do ifconfig/udhcpc.
+derive_wnet() {
+    case "${2:-$ROQUE_WIFI_MASK}" in
+        255.255.255.0) echo "$(echo "$1" | cut -d. -f1-3).0/24" ;;
+        *) echo "" ;;
+    esac
+}
+iface_ip() {
+    ifconfig "$1" 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p' | head -1
+}
+
+# ---- 1. eth0 (fallback; metrica 100; DHCP automatico; sem IP fixo) ----
+if [ -e /sys/class/net/eth0 ]; then
+    ifconfig eth0 up
+    if udhcpc -i eth0 -q -n; then
+        log "eth0=dhcp"
+    else
+        log "FAIL eth0 dhcp"
+    fi
+else
+    log "FAIL eth0 ausente"
+fi
+
+# ---- 2. wlan*: primeira iface nao-lo/nao-eth0 ----
+# Sem SSID configurado: padrao automatico = so ethernet DHCP.
+if [ -z "${ROQUE_WIFI_SSID:-}" ]; then
+    log "wifi nao configurado (ROQUE_WIFI_SSID vazio) — ethernet DHCP only"
+    exit 0
+fi
+WLAN=""
+i=0
+while [ "$i" -lt 20 ]; do
+    for d in /sys/class/net/*; do
+        n="${d##*/}"
+        case "$n" in lo|eth0) continue ;; esac
+        WLAN="$n"
+        break
+    done
+    [ -n "$WLAN" ] && break
+    i=$((i + 1)); sleep 1
+done
+if [ -z "$WLAN" ]; then
+    log "FAIL wlan* nao apareceu (motor/firmware p/ este chip?)"
+    exit 0
+fi
+log "wlan detectada: $WLAN"
+
+# MAC aleatoria: FEITA PELO DRIVER no init (wifi.cfg ignore_efuse_mac=1;
+# ifconfig hw ether DEPOIS quebra a associacao — NAO reintroduzir).
+if ! pidof wpa_supplicant >/dev/null 2>&1; then
+    wpa_supplicant -B -i "$WLAN" -c /etc/wpa_supplicant.conf
+    log "wpa_supplicant iniciado"
+fi
+i=0
+while [ "$i" -lt 30 ]; do
+    if iw "$WLAN" link 2>/dev/null | grep -q 'Connected'; then
+        log "assoc OK (${i}s)"
+        break
+    fi
+    i=$((i + 1)); sleep 1
+done
+if [ "$i" -ge 30 ]; then
+    log "FAIL sem associacao wifi (SSID/PSK/antena/chip?)"
+    exit 0
+fi
+
+# ---- 3. IP + rotas (COM log dos erros: fim dos tee cegos) ----
+ifconfig "$WLAN" up
+if [ -n "${ROQUE_WIFI_IP:-}" ]; then
+    ifout=$(ifconfig "$WLAN" "$ROQUE_WIFI_IP" netmask "$ROQUE_WIFI_MASK" 2>&1)
+    log "ifconfig $WLAN $ROQUE_WIFI_IP: ${ifout:-OK}"
+else
+    if udhcpc -i "$WLAN" -q -n; then
+        log "wlan=dhcp"
+    else
+        log "FAIL wlan dhcp"
+    fi
+fi
+WIP="${ROQUE_WIFI_IP:-$(iface_ip "$WLAN")}"
+WNET="$(derive_wnet "$WIP")"
+if [ -n "$WNET" ]; then
+    ip route del "$WNET" dev eth0 >> "$NF" 2>&1
+    route_out=$(ip route add "$WNET" dev "$WLAN" ${ROQUE_WIFI_IP:+src "$ROQUE_WIFI_IP"} 2>&1)
+    log "rota $WNET dev $WLAN: ${route_out:-OK}"
+else
+    log "sem rota /24 explicita (IP=$WIP mascara=$ROQUE_WIFI_MASK) — connected route basta"
+fi
+ETH_GW=$(ip route 2>/dev/null | sed -n 's/^default via \([^ ]*\) dev eth0.*/\1/p' | head -1)
+ETH_GW="${ETH_GW:-${ROQUE_ETH_GW:-}}"
+if [ -n "$ROQUE_WIFI_GW" ]; then
+    drold=$(ip route del default 2>&1)         # limpa default duplicado qualeq
+    drout=$(ip route add default via "$ROQUE_WIFI_GW" dev "$WLAN" 2>&1)
+    log "default via $ROQUE_WIFI_GW: ${drout:-OK}${drold:+ (del: $drold)}"
+fi
+
+# eth0 fallback: DHCP atribui IP/gateway; na MESMA /24 da wlan, a rota
+# de rede e o default do eth0 viram metrica 100 (wlan continua primaria).
+ENET="$(derive_wnet "$(iface_ip eth0)" "${ROQUE_ETH_MASK:-255.255.255.0}")"
+if [ -e /sys/class/net/eth0 ] && [ -n "$WNET" ] && [ "$ENET" = "$WNET" ]; then
+    ip route del "$WNET" dev eth0 >> "$NF" 2>&1
+    eout=$(ip route add "$WNET" dev eth0 metric 100 2>&1)
+    log "rota $WNET dev eth0 metric100: ${eout:-OK}"
+    if [ -n "$ETH_GW" ]; then
+        ip route del default dev eth0 >> "$NF" 2>&1
+        edout=$(ip route add default via "$ETH_GW" dev eth0 metric 100 2>&1)
+        log "default eth0 metric100: ${edout:-OK}"
+    fi
+fi
+{ ip route; } >> "$NF" 2>&1
+log "rotas ativas no fim de S40net ^^^"
+
+# ---- 4. GUARDIAO (bg): repoe IP/rotas da wlan0 se o driver sumir com elas ----
+(
+    while :; do
+        sleep 15
+        if [ -n "${ROQUE_WIFI_IP:-}" ]; then
+            if ! ifconfig "$WLAN" 2>/dev/null | grep -q "inet addr:${ROQUE_WIFI_IP}"; then
+                gout=$(ifconfig "$WLAN" "$ROQUE_WIFI_IP" netmask "$ROQUE_WIFI_MASK" 2>&1)
+                log "GUARDIAO IP estatico reaplicado $WLAN: ${gout:-OK}"
+            fi
+        else
+            if [ -z "$(iface_ip "$WLAN")" ]; then
+                log "GUARDIAO sem IP na wlan — renovando DHCP"
+                udhcpc -i "$WLAN" -q -n >> "$NF" 2>&1
+                WIP="$(iface_ip "$WLAN")"
+                WNET="$(derive_wnet "$WIP")"
+            fi
+        fi
+        if [ -n "$WNET" ] && ! ip route 2>/dev/null | grep -q "^$WNET dev $WLAN"; then
+            grout=$(ip route add "$WNET" dev "$WLAN" ${ROQUE_WIFI_IP:+src "$ROQUE_WIFI_IP"} 2>&1)
+            log "GUARDIAO rota /24 reaplicada $WLAN: ${grout:-OK}"
+        fi
+        if [ -n "$ROQUE_WIFI_GW" ]; then
+            if ! ip route 2>/dev/null | grep -q "^default via $ROQUE_WIFI_GW dev $WLAN"; then
+                gdout=$(ip route add default via "$ROQUE_WIFI_GW" dev "$WLAN" 2>&1)
+                log "GUARDIAO default reaplicado $WLAN: ${gdout:-OK}"
+            fi
+        fi
+    done
+) &
+exit 0

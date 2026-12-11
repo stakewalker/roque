@@ -1,0 +1,12 @@
+diff --git a/drivers/phy/rockchip/phy-rockchip-inno-hdmi.c b/drivers/phy/rockchip/phy-rockchip-inno-hdmi.c
+--- a/drivers/phy/rockchip/phy-rockchip-inno-hdmi.c
++++ b/drivers/phy/rockchip/phy-rockchip-inno-hdmi.c
+@@ -1419,7 +1419,7 @@ static int inno_hdmi_phy_probe(struct platform_device *pdev)
+ 		return PTR_ERR(inno->regmap);
+ 
+ 	/* only the newer rk3328 hdmiphy has an interrupt */
+-	inno->irq = platform_get_irq(pdev, 0);
++	inno->irq = platform_get_irq_optional(pdev, 0);
+ 	if (inno->irq > 0) {
+ 		ret = devm_request_threaded_irq(inno->dev, inno->irq,
+ 						inno_hdmi_phy_rk3328_hardirq,

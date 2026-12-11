@@ -1,0 +1,71 @@
+diff --git a/hwif/sdio/sdio.c b/hwif/sdio/sdio.c
+index 3fcee37..c32706d 100644
+--- a/hwif/sdio/sdio.c
++++ b/hwif/sdio/sdio.c
+@@ -13,6 +13,7 @@
+  * along with this program. If not, see <http://www.gnu.org/licenses/>.
+  */
+ 
++#include <linux/string.h>
+ #include <linux/version.h>
+ #include <linux/irq.h>
+ #include <linux/module.h>
+@@ -1644,9 +1645,9 @@ static void _read_chip_id (struct ssv6xxx_sdio_glue *glue)
+         }
+     }
+     if (*c != 0) {
+-        strncpy(glue->tmp_data.chip_id, c, SSV6XXX_CHIP_ID_LENGTH);
++        strscpy(glue->tmp_data.chip_id, c, SSV6XXX_CHIP_ID_LENGTH);
+         dev_info(glue->dev, "CHIP ID: %s \n", glue->tmp_data.chip_id);
+-        strncpy(glue->tmp_data.short_chip_id, c, SSV6XXX_CHIP_ID_SHORT_LENGTH);
++        strscpy(glue->tmp_data.short_chip_id, c, SSV6XXX_CHIP_ID_SHORT_LENGTH);
+         glue->tmp_data.short_chip_id[SSV6XXX_CHIP_ID_SHORT_LENGTH] = 0;
+     } else {
+         dev_err(glue->dev, "Failed to read chip ID");
+diff --git a/hwif/usb/usb.c b/hwif/usb/usb.c
+index 0266ccc..04be7b5 100644
+--- a/hwif/usb/usb.c
++++ b/hwif/usb/usb.c
+@@ -13,6 +13,7 @@
+  * along with this program. If not, see <http://www.gnu.org/licenses/>.
+  */
+ 
++#include <linux/string.h>
+ #include <linux/kernel.h>
+ #include <linux/errno.h>
+ #include <linux/init.h>
+@@ -660,9 +661,9 @@ static void _read_chip_id (struct ssv6xxx_usb_glue *glue)
+         }
+     }
+     if (*c != 0) {
+-        strncpy(glue->tmp_data.chip_id, c, SSV6XXX_CHIP_ID_LENGTH);
++        strscpy(glue->tmp_data.chip_id, c, SSV6XXX_CHIP_ID_LENGTH);
+         dev_info(glue->dev, "CHIP ID: %s \n", glue->tmp_data.chip_id);
+-        strncpy(glue->tmp_data.short_chip_id, c, SSV6XXX_CHIP_ID_SHORT_LENGTH);
++        strscpy(glue->tmp_data.short_chip_id, c, SSV6XXX_CHIP_ID_SHORT_LENGTH);
+         glue->tmp_data.short_chip_id[SSV6XXX_CHIP_ID_SHORT_LENGTH] = 0;
+     } else {
+         dev_err(glue->dev, "Failed to read chip ID");
+diff --git a/smac/init.c b/smac/init.c
+index 106802f..2a09b11 100644
+--- a/smac/init.c
++++ b/smac/init.c
+@@ -13,6 +13,7 @@
+  * along with this program. If not, see <http://www.gnu.org/licenses/>.
+  */
+ 
++#include <linux/string.h>
+ #include <linux/module.h>
+ #include <linux/platform_device.h>
+ #include <linux/nl80211.h>
+@@ -820,8 +821,8 @@ static int ssv6xxx_load_firmware(struct ssv_hw *sh)
+     if (sh->cfg.external_firmware_name[0] != 0x00) {
+         dev_dbg(sh->sc->dev, KERN_INFO "Forced to use firmware \"%s\".",
+                sh->cfg.external_firmware_name);
+-        strncpy(firmware_name, sh->cfg.external_firmware_name,
+-                SSV_FIRMWARE_MAX-1);
++        strscpy(firmware_name, sh->cfg.external_firmware_name,
++                SSV_FIRMWARE_MAX);
+     } else {
+         SSV_GET_FW_NAME(sh, firmware_name);
+         dev_dbg(sh->sc->dev, KERN_INFO "Using firmware \"%s\".", firmware_name);
